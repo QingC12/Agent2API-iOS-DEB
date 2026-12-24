@@ -49,6 +49,36 @@ jobs:
           grep '^rquickjs' Cargo.toml
           echo "LIBCLANG_PATH=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib" >> "$GITHUB_ENV"
 
+      - name: Cache cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src/source/target
+          key: a2a-ios-arm64e-${{ runner.os }}-${{ hashFiles('src/source/Cargo.toml') }}
+
+      - name: Patch sysinfo for iOS target
+        run: |
+          SYSINFO=$(find "$HOME/.cargo/registry/src" -maxdepth 2 -type d -name 'sysinfo-0.37.*' | head -1)
+          test -n "$SYSINFO"
+          cp -R "$SYSINFO" "$RUNNER_TEMP/sysinfo-patch"
+          rm -f "$RUNNER_TEMP/sysinfo-patch/.cargo-checksum.json"
+          python3 - "$RUNNER_TEMP/sysinfo-patch/src/unix/apple/process.rs" <<'PYEOF'
+          import sys
+          p = sys.argv[1]
+          s = open(p).read()
+          old = 'pub(crate) fn open_files(&self) -> Option<usize> {'
+          new = ('pub(crate) fn open_files(&self) -> Option<usize> {\n'
+                 '        #[cfg(not(target_os = "macos"))]\n'
+                 '        { return None; }\n'
+                 '        #[cfg(target_os = "macos")]\n')
+          assert old in s
+          open(p, 'w').write(s.replace(old, new, 1))
+          PYEOF
+          printf '\n[patch.crates-io]\nsysinfo = { path = "%s" }\n' "$RUNNER_TEMP/sysinfo-patch" >> src/source/Cargo.toml
+          grep -A2 'patch.crates-io' src/source/Cargo.toml
+
       - name: Compile server for arm64e (aarch64-apple-ios, apple-a12 PAC)
         working-directory: src/source
         env:
