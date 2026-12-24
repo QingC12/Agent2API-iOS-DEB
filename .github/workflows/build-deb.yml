@@ -1,0 +1,42 @@
+name: Build Agent2API arm64e DEB
+on: [workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout private source and build workflow
+        uses: actions/checkout@v4
+        with:
+          repository: QingC12/Agent2API-iOS-Src
+          token: ${{ secrets.SRC_TOKEN }}
+          ref: main
+          path: src
+      - name: Install Rust iOS target
+        run: rustup target add aarch64-apple-ios
+      - name: Compile server for arm64e (aarch64-apple-ios, apple-a12 PAC)
+        working-directory: src
+        run: CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="-C target-cpu=apple-a12" cargo build --release --target aarch64-apple-ios
+      - name: Inspect Mach-O header
+        working-directory: src
+        run: |
+          python3 -c "
+          import struct
+          p='target/aarch64-apple-ios/release/agent2api-server'
+          b=open(p,'rb').read(16)
+          magic,cputype,cpusubtype=struct.unpack('<III',b[:12])
+          print('MACH_O magic=%08x cputype=%08x cpusubtype=%08x' % (magic,cputype,cpusubtype))
+          assert cputype==0x0100000c, 'not arm64 Mach-O'
+          "
+      - name: Package roothide iphoneos-arm64e deb
+        working-directory: src
+        run: |
+          PASSWORD=$(grep '^ADMIN_PASSWORD=' 设置.txt | cut -d= -f2-)
+          python3 make_deb.py \
+            --binary target/aarch64-apple-ios/release/agent2api-server \
+            --password "$PASSWORD" \
+            --out com.agent2api.gateway_3.7.4_iphoneos-arm64e.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent2api-arm64e-deb
+          path: src/com.agent2api.gateway_3.7.4_iphoneos-arm64e.deb
+          if-no-files-found: error
