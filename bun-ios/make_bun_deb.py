@@ -6,6 +6,9 @@ Pure Python standard library: no dpkg-deb needed. Layout rules that dpkg require
   * ar member names have NO trailing slash, headers end with "`\\n"
   * every parent directory is an explicit entry and all directories precede files
   * no /var/jb paths anywhere (roothide has a randomized jbroot)
+  * Architecture MUST be iphoneos-arm64e on roothide: with iphoneos-arm64 dpkg
+    unpacks under ./rootfs (the sealed system root) and dies with
+    "error creating directory './rootfs/usr/local': Operation not permitted"
 """
 import argparse
 import gzip
@@ -22,7 +25,7 @@ INSTALL_DIR = "/usr/local/agent2api/bun"
 CONTROL_TEMPLATE = """Package: com.agent2api.bun-ios
 Name: Bun iOS runtime (Agent2API)
 Version: {version}-{rev}
-Architecture: iphoneos-arm64
+Architecture: iphoneos-arm64e
 Section: Development
 Maintainer: QingC12 <QingC12@users.noreply.github.com>
 Author: QingC12
@@ -104,7 +107,7 @@ def build(build_dir, version, rev, out_dir):
             + ar_member("data.tar.gz", tar_gz(data_entries)))
 
     os.makedirs(out_dir, exist_ok=True)
-    deb_name = f"com.agent2api.bun-ios_{version}-{rev}_iphoneos-arm64.deb"
+    deb_name = f"com.agent2api.bun-ios_{version}-{rev}_iphoneos-arm64e.deb"
     deb_path = os.path.join(out_dir, deb_name)
     with open(deb_path, "wb") as f:
         f.write(blob)
@@ -142,7 +145,7 @@ def verify(deb_path):
         assert "./control" in cnames and "./postinst" in cnames, cnames
         ctl = tf.extractfile("./control").read().decode()
         assert "Package: com.agent2api.bun-ios" in ctl
-        assert "Architecture: iphoneos-arm64" in ctl
+        assert "Architecture: iphoneos-arm64e" in ctl
         pi = tf.extractfile("./postinst").read()
         assert pi.startswith(b"#!/bin/sh")
         assert b"AGENT2API_BUN_PATH" in pi and b"BUN_JSC_useConcurrentJIT" in pi
