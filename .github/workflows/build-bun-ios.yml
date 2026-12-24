@@ -15,6 +15,10 @@ on:
         description: "macOS runner label"
         required: false
         default: "macos-15-intel"
+      rev:
+        description: "package revision (arm64e control + unique filename)"
+        required: false
+        default: "2"
 
 run-name: ${{ inputs.runner || 'macos-15-intel' }} bun-ios-${{ inputs.bun_version }} ${{ inputs.tag }}
 
@@ -86,8 +90,9 @@ jobs:
       - name: Build DEB
         env:
           BUN_VERSION: ${{ inputs.bun_version }}
+          REV: ${{ inputs.rev || '2' }}
         run: |
-          python3 bun-ios/make_bun_deb.py --dir build --version "$BUN_VERSION" --rev 1 --out dist
+          python3 bun-ios/make_bun_deb.py --dir build --version "$BUN_VERSION" --rev "$REV" --out dist
           ls -l dist
           cat dist/SHA256SUMS.txt
 
