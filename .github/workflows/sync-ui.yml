@@ -1,0 +1,27 @@
+name: Sync UI assets to private source repo
+on: [workflow_dispatch]
+jobs:
+  sync:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: QingC12/Agent2API-iOS-Src
+          token: ${{ secrets.SRC_TOKEN }}
+          ref: main
+          path: src
+          persist-credentials: false
+      - name: Copy upstream ui assets
+        env:
+          PAT: ${{ secrets.SRC_TOKEN }}
+        run: |
+          git clone --depth 1 https://github.com/aimod-cc/Agent2API.git "$RUNNER_TEMP/Agent2API"
+          rm -rf src/ui
+          cp -a "$RUNNER_TEMP/Agent2API/desktop-tauri/ui" src/ui
+          cd src
+          git config user.name "QingC12"
+          git config user.email "QingC12@users.noreply.github.com"
+          git add -A
+          git commit -m "Import Agent2API ui assets" || true
+          git push "https://QingC12:${PAT}@github.com/QingC12/Agent2API-iOS-Src.git" HEAD:main
+          echo "UI_FILES=$(find ui -type f | wc -l)"
