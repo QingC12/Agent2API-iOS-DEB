@@ -11,12 +11,16 @@ on:
         description: "bun version from npm @oven/bun-darwin-aarch64"
         required: false
         default: "1.5.0"
+      runner:
+        description: "macOS runner label"
+        required: false
+        default: "macos-15-intel"
 
-run-name: bun-ios-${{ inputs.bun_version }} ${{ inputs.tag }}
+run-name: ${{ inputs.runner || 'macos-15-intel' }} bun-ios-${{ inputs.bun_version }} ${{ inputs.tag }}
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     steps:
       - name: Checkout build repo (bun-ios/ scripts)
         uses: actions/checkout@v4
