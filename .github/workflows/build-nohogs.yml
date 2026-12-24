@@ -1,0 +1,46 @@
+name: Build libnohogs dylib (jetsam memorystatus bypass)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "unique batch tag"
+        required: false
+        default: ""
+
+run-name: nohogs-${{ inputs.tag || 'manual' }}
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          echo "SDK=$SDK"
+          python3 --version
+          uname -a
+
+      - name: Build arm64e libnohogs.dylib with iPhoneOS SDK
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p build
+          xcrun --sdk iphoneos clang -target arm64e-apple-ios15.0 -dynamiclib \
+            -miphoneos-version-min=15.0 -isysroot "$SDK" \
+            -install_name @loader_path/libnohogs.dylib \
+            -O2 bun-ios/nohogs.c -o build/libnohogs.dylib
+          ls -l build/libnohogs.dylib
+          file build/libnohogs.dylib
+          otool -L build/libnohogs.dylib
+          otool -l build/libnohogs.dylib | grep -A4 LC_BUILD_VERSION
+          nm -g build/libnohogs.dylib | head -20 || true
+          shasum -a 256 build/libnohogs.dylib
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nohogs-dylib
+          path: build/libnohogs.dylib
+          if-no-files-found: error
