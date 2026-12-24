@@ -1,0 +1,99 @@
+name: Build Bun for iOS (Agent2API runtime)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "unique batch tag"
+        required: false
+        default: ""
+      bun_version:
+        description: "bun version from npm @oven/bun-darwin-aarch64"
+        required: false
+        default: "1.5.0"
+
+run-name: bun-ios-${{ inputs.bun_version }} ${{ inputs.tag }}
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout build repo (bun-ios/ scripts)
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          echo "SDK=$(xcrun --sdk iphoneos --show-sdk-path)"
+          python3 --version
+          uname -a
+
+      - name: Fetch bun darwin-arm64 from npm
+        env:
+          BUN_VERSION: ${{ inputs.bun_version }}
+        run: |
+          mkdir -p build
+          curl -fsSL "https://registry.npmjs.org/@oven/bun-darwin-aarch64/-/bun-darwin-aarch64-${BUN_VERSION}.tgz" -o bun.tgz
+          tar xzf bun.tgz
+          test -f package/bin/bun
+          mv package/bin/bun build/bun.orig
+          cp bun-ios/ent.xml build/ent.xml
+          ls -l build
+          shasum -a 256 build/bun.orig
+          build/bun.orig --version
+
+      - name: Build libshim.dylib with iPhoneOS SDK
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos clang -dynamiclib -arch arm64 \
+            -miphoneos-version-min=15.0 -isysroot "$SDK" \
+            -install_name @executable_path/libshim.dylib \
+            -O2 bun-ios/shim.c -o build/libshim.dylib
+          ls -l build/libshim.dylib
+          file build/libshim.dylib
+          otool -L build/libshim.dylib
+          nm -g build/libshim.dylib | grep ' T ' || true
+
+      - name: Patch bun for iOS (platform, shim dylib, import ordinals, framework paths)
+        run: |
+          python3 bun-ios/ccios_patch_bun.py build/bun.orig build/bun
+          ls -l build/bun
+          file build/bun
+
+      - name: Verify patched Mach-O
+        run: |
+          python3 bun-ios/verify_bun.py build/bun | tee verify.txt
+          otool -L build/bun
+          otool -l build/bun | grep -A5 LC_BUILD_VERSION
+
+      - name: Sign with ldid (best effort; device postinst re-signs)
+        run: |
+          if ! command -v ldid >/dev/null 2>&1; then
+            timeout 180 brew install ldid || true
+          fi
+          if command -v ldid >/dev/null 2>&1; then
+            ldid -Sbuild/ent.xml build/bun
+            ldid -Sbuild/ent.xml build/libshim.dylib
+            echo "--- entitlements on bun:"
+            ldid -e build/bun | head -40 || true
+          else
+            echo "WARN: ldid unavailable on runner; postinst will sign on device"
+          fi
+
+      - name: Build DEB
+        env:
+          BUN_VERSION: ${{ inputs.bun_version }}
+        run: |
+          python3 bun-ios/make_bun_deb.py --dir build --version "$BUN_VERSION" --rev 1 --out dist
+          ls -l dist
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload DEB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bun-ios-deb-${{ inputs.bun_version }}
+          path: |
+            dist/*.deb
+            dist/SHA256SUMS.txt
+            verify.txt
+          if-no-files-found: error

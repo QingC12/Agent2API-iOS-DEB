@@ -1,0 +1,77 @@
+#!/bin/sh
+# Installs the patched Bun runtime for Agent2API on a roothide/rootless jailbreak.
+# Idempotent: safe to re-run; the launchd plist is backed up before any edit.
+set -e
+
+BUN=/usr/local/agent2api/bun/bun
+SHIM=/usr/local/agent2api/bun/libshim.dylib
+ENT=/usr/local/agent2api/bun/ent.xml
+PLIST=/Library/LaunchDaemons/com.agent2api.gateway.plist
+LOGDIR=/var/mobile/agent2api
+LOG="$LOGDIR/bun-install.log"
+
+mkdir -p "$LOGDIR"
+
+chmod 755 "$BUN" "$SHIM" 2>/dev/null || true
+chown root:wheel "$BUN" "$SHIM" "$ENT" 2>/dev/null || true
+
+# Sign for iOS (entitlements: dynamic-codesigning etc.). If ldid is absent the
+# binary stays unsigned and the log below will show exec failure (Killed: 9).
+if command -v ldid >/dev/null 2>&1; then
+    ldid -S"$ENT" "$BUN" 2>>"$LOG" || echo "ldid bun failed" >>"$LOG"
+    ldid -S"$ENT" "$SHIM" 2>>"$LOG" || echo "ldid shim failed" >>"$LOG"
+else
+    echo "ldid not found in PATH" >>"$LOG"
+fi
+
+# Patch the Agent2API launchd plist env: AGENT2API_BUN_PATH + BUN_JSC_useConcurrentJIT=0.
+# Idempotent: only when AGENT2API_BUN_PATH is not already present.
+if [ -f "$PLIST" ]; then
+    if ! grep -q AGENT2API_BUN_PATH "$PLIST"; then
+        cp -f "$PLIST" "$PLIST.bak-bun" 2>/dev/null || true
+        awk -v bun="$BUN" '
+            BEGIN { done = 0 }
+            { print }
+            done == 0 && index($0, "<key>EnvironmentVariables</key>") > 0 {
+                getline; print
+                print "    <key>AGENT2API_BUN_PATH</key><string>" bun "</string>"
+                print "    <key>BUN_JSC_useConcurrentJIT</key><string>0</string>"
+                done = 1
+                next
+            }
+            done == 0 && index($0, "<key>TZ</key>") > 0 {
+                getline; print
+                print "    <key>AGENT2API_BUN_PATH</key><string>" bun "</string>"
+                print "    <key>BUN_JSC_useConcurrentJIT</key><string>0</string>"
+                done = 1
+                next
+            }
+        ' "$PLIST" > "$PLIST.new" && mv -f "$PLIST.new" "$PLIST"
+        chown root:wheel "$PLIST" 2>/dev/null || true
+        chmod 644 "$PLIST"
+    fi
+fi
+
+# Restart the gateway so it picks up the new env.
+killall -9 agent2api-server 2>/dev/null || true
+launchctl bootout system/com.agent2api.gateway 2>/dev/null || true
+launchctl remove com.agent2api.gateway 2>/dev/null || true
+launchctl unload -w "$PLIST" 2>/dev/null || true
+launchctl load -w "$PLIST" 2>/dev/null || true
+
+# Diagnostic snapshot (probe + plist env) for the user to read in Filza.
+{
+    echo "=== $(date '+%Y-%m-%d %H:%M:%S') bun-ios postinst ==="
+    echo "-- ls:"
+    ls -l "$BUN" "$SHIM" "$ENT" 2>&1
+    echo "-- bun --version:"
+    "$BUN" --version 2>&1 || echo "bun --version exit=$?"
+    echo "-- probe:"
+    "$BUN" -e "console.log('agent2api-bun:'+Bun.version)" 2>&1 || echo "probe exit=$?"
+    echo "-- plist env:"
+    grep -A1 -E 'AGENT2API_BUN_PATH|BUN_JSC_useConcurrentJIT' "$PLIST" 2>&1 || true
+    echo "-- gateway pid:"
+    pidof agent2api-server 2>/dev/null || true
+} > "$LOG" 2>&1 || true
+
+exit 0
