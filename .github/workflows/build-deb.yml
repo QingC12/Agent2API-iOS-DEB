@@ -59,7 +59,9 @@ jobs:
           key: a2a-ios-arm64e-${{ runner.os }}-${{ hashFiles('src/source/Cargo.toml') }}
 
       - name: Patch sysinfo for iOS target
+        working-directory: src/source
         run: |
+          cargo fetch
           SYSINFO=$(find "$HOME/.cargo/registry/src" -maxdepth 2 -type d -name 'sysinfo-0.37.*' | head -1)
           test -n "$SYSINFO"
           cp -R "$SYSINFO" "$RUNNER_TEMP/sysinfo-patch"
@@ -76,8 +78,8 @@ jobs:
           assert old in s
           open(p, 'w').write(s.replace(old, new, 1))
           PYEOF
-          printf '\n[patch.crates-io]\nsysinfo = { path = "%s" }\n' "$RUNNER_TEMP/sysinfo-patch" >> src/source/Cargo.toml
-          grep -A2 'patch.crates-io' src/source/Cargo.toml
+          printf '\n[patch.crates-io]\nsysinfo = { path = "%s" }\n' "$RUNNER_TEMP/sysinfo-patch" >> Cargo.toml
+          grep -A2 'patch.crates-io' Cargo.toml
 
       - name: Compile server for arm64e (aarch64-apple-ios, apple-a12 PAC)
         working-directory: src/source
