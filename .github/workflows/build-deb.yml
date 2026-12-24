@@ -93,6 +93,8 @@ jobs:
       - name: Stage UI assets and patch iOS type inference
         run: |
           test -f src/ui/login.html
+          rm -rf "$GITHUB_WORKSPACE/ui"
+          cp -a src/ui "$GITHUB_WORKSPACE/ui"
           python3 - <<'PYEOF'
           p = 'src/source/src/server/core/plugin_host/wasm/qoder_umid/discovery.rs'
           s = open(p).read()
