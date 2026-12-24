@@ -24,6 +24,8 @@ jobs:
             mkdir -p source
             cp -a "$RUNNER_TEMP/Agent2API/desktop-tauri/src-tauri/server/." source/
             rm -rf source/target
+            rm -rf ui
+            cp -a "$RUNNER_TEMP/Agent2API/desktop-tauri/ui" ui
             git config user.name "QingC12"
             git config user.email "QingC12@users.noreply.github.com"
             git add -A
@@ -82,12 +84,43 @@ jobs:
           printf '\n[patch.crates-io]\nsysinfo = { path = "%s" }\n' "$RUNNER_TEMP/sysinfo-patch" >> Cargo.toml
           grep -A2 'patch.crates-io' Cargo.toml
 
+      - name: Stage UI assets and patch iOS type inference
+        run: |
+          if [ ! -d ui ]; then
+            git clone --depth 1 https://github.com/aimod-cc/Agent2API.git "$RUNNER_TEMP/Agent2API"
+            cp -a "$RUNNER_TEMP/Agent2API/desktop-tauri/ui" src/ui
+          else
+            cp -a ui "$GITHUB_WORKSPACE/ui"
+          fi
+          if [ ! -d "$GITHUB_WORKSPACE/ui" ]; then
+            cp -a src/ui "$GITHUB_WORKSPACE/ui"
+          fi
+          python3 - <<'PYEOF'
+          p = 'src/source/src/server/core/plugin_host/wasm/qoder_umid/discovery.rs'
+          s = open(p).read()
+          old = '    let mut roots = Vec::new();'
+          new = '    let mut roots: Vec<PathBuf> = Vec::new();'
+          assert old in s, 'roots declaration not found'
+          open(p, 'w').write(s.replace(old, new, 1))
+          PYEOF
+          echo "UI_STAGED=$(find "$GITHUB_WORKSPACE/ui" -type f | wc -l)"
+
       - name: Compile server for arm64e (aarch64-apple-ios, apple-a12 PAC)
         working-directory: src/source
         env:
           IPHONEOS_DEPLOYMENT_TARGET: "15.0"
           CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS: "-C target-cpu=apple-a12"
         run: cargo build --release --target aarch64-apple-ios
+
+      - name: Save cargo target cache
+
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src/source/target
+          key: a2a-ios-arm64e-target-${{ runner.os }}-v1
 
       - name: Inspect Mach-O header
         working-directory: src/source
