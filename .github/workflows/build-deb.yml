@@ -86,15 +86,8 @@ jobs:
 
       - name: Stage UI assets and patch iOS type inference
         run: |
-          if [ ! -d ui ]; then
-            git clone --depth 1 https://github.com/aimod-cc/Agent2API.git "$RUNNER_TEMP/Agent2API"
-            cp -a "$RUNNER_TEMP/Agent2API/desktop-tauri/ui" src/ui
-          else
-            cp -a ui "$GITHUB_WORKSPACE/ui"
-          fi
-          if [ ! -d "$GITHUB_WORKSPACE/ui" ]; then
-            cp -a src/ui "$GITHUB_WORKSPACE/ui"
-          fi
+          rm -rf "/ui"
+          cp -a src/ui "/ui"
           python3 - <<'PYEOF'
           p = 'src/source/src/server/core/plugin_host/wasm/qoder_umid/discovery.rs'
           s = open(p).read()
@@ -103,7 +96,7 @@ jobs:
           assert old in s, 'roots declaration not found'
           open(p, 'w').write(s.replace(old, new, 1))
           PYEOF
-          echo "UI_STAGED=$(find "$GITHUB_WORKSPACE/ui" -type f | wc -l)"
+          echo "UI_STAGED=$(find src/ui -type f | wc -l)"
 
       - name: Compile server for arm64e (aarch64-apple-ios, apple-a12 PAC)
         working-directory: src/source
