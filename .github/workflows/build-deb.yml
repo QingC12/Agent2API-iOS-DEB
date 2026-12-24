@@ -70,12 +70,13 @@ jobs:
           import sys
           p = sys.argv[1]
           s = open(p).read()
-          old = 'pub(crate) fn open_files(&self) -> Option<usize> {'
-          new = ('pub(crate) fn open_files(&self) -> Option<usize> {\n'
-                 '        #[cfg(not(target_os = "macos"))]\n'
-                 '        { return None; }\n'
-                 '        #[cfg(target_os = "macos")]\n')
-          assert old in s
+          old = 'impl ProcessInner {\n    pub(crate) fn open_files(&self) -> Option<usize> {'
+          new = ('impl ProcessInner {\n'
+                 '    #[cfg(not(target_os = "macos"))]\n'
+                 '    pub(crate) fn open_files(&self) -> Option<usize> { None }\n\n'
+                 '    #[cfg(target_os = "macos")]\n'
+                 '    pub(crate) fn open_files(&self) -> Option<usize> {')
+          assert old in s, 'open_files signature not found'
           open(p, 'w').write(s.replace(old, new, 1))
           PYEOF
           printf '\n[patch.crates-io]\nsysinfo = { path = "%s" }\n' "$RUNNER_TEMP/sysinfo-patch" >> Cargo.toml
