@@ -30,6 +30,8 @@ jobs:
       - name: Package roothide iphoneos-arm64e deb
         working-directory: src
         run: |
+          # normalize shell scripts to LF
+          sed -i "s/\r$//" payload/DEBIAN/postinst payload/DEBIAN/prerm
           PASSWORD=$(grep '^ADMIN_PASSWORD=' 设置.txt | cut -d= -f2-)
           python3 make_deb.py \
             --binary source/target/aarch64-apple-ios/release/agent2api-server \
