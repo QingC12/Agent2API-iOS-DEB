@@ -11,11 +11,37 @@ jobs:
           token: ${{ secrets.SRC_TOKEN }}
           ref: main
           path: src
+          persist-credentials: false
+
+      - name: Ensure server source stored in private repo
+        env:
+          PAT: ${{ secrets.SRC_TOKEN }}
+        working-directory: src
+        run: |
+          if [ ! -f source/Cargo.toml ]; then
+            git clone --depth 1 https://github.com/aimod-cc/Agent2API.git "$RUNNER_TEMP/Agent2API"
+            rm -rf source
+            mkdir -p source
+            cp -a "$RUNNER_TEMP/Agent2API/desktop-tauri/src-tauri/server/." source/
+            rm -rf source/target
+            git config user.name "QingC12"
+            git config user.email "QingC12@users.noreply.github.com"
+            git add -A
+            git commit -m "Import Agent2API server source" || true
+            git push "https://QingC12:${PAT}@github.com/QingC12/Agent2API-iOS-Src.git" HEAD:main
+          fi
+          echo "SOURCE_FILES=$(find source -type f | wc -l)"
+
       - name: Install Rust iOS target
         run: rustup target add aarch64-apple-ios
+
       - name: Compile server for arm64e (aarch64-apple-ios, apple-a12 PAC)
         working-directory: src/source
-        run: CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="-C target-cpu=apple-a12" cargo build --release --target aarch64-apple-ios
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+          CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS: "-C target-cpu=apple-a12"
+        run: cargo build --release --target aarch64-apple-ios
+
       - name: Inspect Mach-O header
         working-directory: src/source
         run: |
@@ -27,16 +53,17 @@ jobs:
           print('MACH_O magic=%08x cputype=%08x cpusubtype=%08x' % (magic,cputype,cpusubtype))
           assert cputype==0x0100000c, 'not arm64 Mach-O'
           "
+
       - name: Package roothide iphoneos-arm64e deb
         working-directory: src
         run: |
-          # normalize shell scripts to LF
-          sed -i "s/\r$//" payload/DEBIAN/postinst payload/DEBIAN/prerm
+          sed -i '' 's/\r$//' payload/DEBIAN/postinst payload/DEBIAN/prerm
           PASSWORD=$(grep '^ADMIN_PASSWORD=' 设置.txt | cut -d= -f2-)
           python3 make_deb.py \
             --binary source/target/aarch64-apple-ios/release/agent2api-server \
             --password "$PASSWORD" \
             --out com.agent2api.gateway_3.7.4_iphoneos-arm64e.deb
+
       - uses: actions/upload-artifact@v4
         with:
           name: agent2api-arm64e-deb
