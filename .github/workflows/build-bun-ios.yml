@@ -44,7 +44,6 @@ jobs:
           cp bun-ios/ent.xml build/ent.xml
           ls -l build
           shasum -a 256 build/bun.orig
-          build/bun.orig --version
 
       - name: Build libshim.dylib with iPhoneOS SDK
         run: |
