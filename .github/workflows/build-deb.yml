@@ -14,10 +14,10 @@ jobs:
       - name: Install Rust iOS target
         run: rustup target add aarch64-apple-ios
       - name: Compile server for arm64e (aarch64-apple-ios, apple-a12 PAC)
-        working-directory: src
+        working-directory: src/source
         run: CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="-C target-cpu=apple-a12" cargo build --release --target aarch64-apple-ios
       - name: Inspect Mach-O header
-        working-directory: src
+        working-directory: src/source
         run: |
           python3 -c "
           import struct
@@ -32,7 +32,7 @@ jobs:
         run: |
           PASSWORD=$(grep '^ADMIN_PASSWORD=' 设置.txt | cut -d= -f2-)
           python3 make_deb.py \
-            --binary target/aarch64-apple-ios/release/agent2api-server \
+            --binary source/target/aarch64-apple-ios/release/agent2api-server \
             --password "$PASSWORD" \
             --out com.agent2api.gateway_3.7.4_iphoneos-arm64e.deb
       - uses: actions/upload-artifact@v4
