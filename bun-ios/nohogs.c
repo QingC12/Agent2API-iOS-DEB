@@ -1,7 +1,16 @@
-/* libnohogs.dylib - raise this process's jetsam band so iOS does not kill
- * a launchd daemon at the default 18 MB InactiveHard (per-process-limit 40).
- * Injected via LC_LOAD_DYLIB into agent2api-server.nohogs.
- * Requires entitlements: com.apple.private.memorystatus (+ platform-application).
+/* libnohogs.dylib (nh2) - raise this process's jetsam band on iOS.
+ *
+ * Exact call sequence verified on iPhone 17.3.1 RootHide by the
+ * workbuddy-ios-daemon project (patch 0009-jetsam-self-raise.patch):
+ *   syscall(440, 6, pid, 256<<20, NULL, 0)      SET_JETSAM_TASK_LIMIT
+ *   syscall(440, 2, pid, 0, &props{180,0,0}, 16) SET_PRIORITY_PROPERTIES
+ *   syscall(440, 14, pid, 0, NULL, 0)            ELEVATED_INACTIVE_ENABLE
+ *
+ * The nh1 version wrongly called libSystem's _memorystatus_control with
+ * flags=0 and the size in a buffer, so the limit was never raised.
+ * This version uses raw syscall 440 with flags = byte limit.
+ *
+ * Requires entitlements: com.apple.private.memorystatus + platform-application.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -9,81 +18,58 @@
 #include <errno.h>
 #include <string.h>
 
-extern int memorystatus_control(uint32_t command, int32_t pid, uint32_t flags,
-                                void *buffer, size_t buffersize);
-extern int proc_track_dirty(int pid, uint64_t dirty);
+#define SYS_MEMORystatus_CONTROL 440
+#define CMD_SET_PRIORITY_PROPERTIES 2
+#define CMD_SET_JETSAM_TASK_LIMIT 6
+#define CMD_ELEVATED_INACTIVE_ENABLE 14
 
 typedef struct {
     int32_t priority;
+    int32_t pad;
     uint64_t user_data;
 } ms_prio_t;
 
-static void nhlog(const char *tag, int rc, int err)
+static void nhlog(const char *tag, long rc, int err)
 {
-    const char *paths[3] = {
+    const char *paths[4] = {
         "/var/mobile/agent2api/nohogs.log",
-        "/tmp/nohogs.log",
-        "/var/tmp/nohogs.log"
+        "/tmp/iosmem.log",
+        "/var/tmp/iosmem.log",
+        "/private/var/tmp/iosmem.log"
     };
     int i;
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < 4; i++) {
         FILE *f = fopen(paths[i], "a");
         if (!f) continue;
-        fprintf(f, "%s pid=%d rc=%d errno=%d(%s)\n", tag, (int)getpid(), rc, err,
-                err ? strerror(err) : "ok");
+        fprintf(f, "%s pid=%d rc=%ld errno=%d(%s)\n", tag, (int)getpid(), rc,
+                err, err ? strerror(err) : "ok");
         fclose(f);
-        return;
     }
 }
 
 __attribute__((constructor)) static void nohogs_init(void)
 {
     pid_t me = getpid();
-    int rc, e;
+    long rc;
     ms_prio_t props;
 
-    props.priority = 190; /* JETSAM_PRIORITY_CRITICAL */
+    errno = 0;
+    rc = syscall(SYS_MEMORystatus_CONTROL, CMD_SET_JETSAM_TASK_LIMIT, (int)me,
+                 (uint32_t)(256u << 20), (void *)0, (size_t)0);
+    nhlog("SET_JETSAM_TASK_LIMIT(256MB)", rc, errno);
+
+    props.priority = 180;
+    props.pad = 0;
     props.user_data = 0;
     errno = 0;
-    rc = memorystatus_control(2 /* SET_PRIORITY_PROPERTIES */, (int32_t)me, 0,
-                              &props, sizeof(props));
-    e = errno;
-    nhlog("SET_PRIORITY_PROPERTIES(190)", rc, e);
+    rc = syscall(SYS_MEMORystatus_CONTROL, CMD_SET_PRIORITY_PROPERTIES, (int)me,
+                 (uint32_t)0, &props, sizeof(props));
+    nhlog("SET_PRIORITY_PROPERTIES(180)", rc, errno);
 
     errno = 0;
-    rc = memorystatus_control(5 /* SET_JETSAM_HIGH_WATER_MARK */, (int32_t)me,
-                              (uint32_t)-1, NULL, 0);
-    e = errno;
-    nhlog("SET_JETSAM_HIGH_WATER_MARK(-1)", rc, e);
-
-    errno = 0;
-    rc = memorystatus_control(16 /* SET_PROCESS_IS_MANAGED */, (int32_t)me, 0, NULL, 0);
-    e = errno;
-    nhlog("SET_PROCESS_IS_MANAGED(0)", rc, e);
-
-    errno = 0;
-    rc = memorystatus_control(18 /* SET_PROCESS_IS_FREEZABLE */, (int32_t)me, 0, NULL, 0);
-    e = errno;
-    nhlog("SET_PROCESS_IS_FREEZABLE(0)", rc, e);
-
-    {
-        int32_t mb = 1024;
-        errno = 0;
-        rc = memorystatus_control(6 /* SET_JETSAM_TASK_LIMIT */, (int32_t)me, 0,
-                                  &mb, sizeof(mb));
-        e = errno;
-        nhlog("SET_JETSAM_TASK_LIMIT(1024MB)", rc, e);
-    }
-
-    errno = 0;
-    rc = memorystatus_control(14 /* ELEVATED_INACTIVE_ENABLE */, (int32_t)me, 0, NULL, 0);
-    e = errno;
-    nhlog("ELEVATED_INACTIVE_ENABLE", rc, e);
-
-    errno = 0;
-    rc = proc_track_dirty((int)me, 0);
-    e = errno;
-    nhlog("proc_track_dirty(0)", rc, e);
+    rc = syscall(SYS_MEMORystatus_CONTROL, CMD_ELEVATED_INACTIVE_ENABLE, (int)me,
+                 (uint32_t)0, (void *)0, (size_t)0);
+    nhlog("ELEVATED_INACTIVE_ENABLE", rc, errno);
 
     nhlog("DONE", 0, 0);
 }
